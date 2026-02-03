@@ -461,13 +461,36 @@
                 this.showScreen('gameScreen');
                 
                 const colorName = this.playerSymbol === 'red' ? 'Red' : 'Yellow';
-                const opponentColor = this.playerSymbol === 'red' ? 'Yellow' : 'Red';
+                const opponentColorName = this.playerSymbol === 'red' ? 'Yellow' : 'Red';
+                const opponentColor = this.playerSymbol === 'red' ? 'yellow' : 'red';
                 
                 document.getElementById('yourSymbol').textContent = colorName;
-                document.getElementById('friendSymbol').textContent = opponentColor;
+                document.getElementById('friendSymbol').textContent = opponentColorName;
                 
                 // Initialize board display
                 this.initBoardDisplay();
+                
+                // Set up presence - mark that this player is online
+                const playerPresenceRef = this.gameRef.child('presence/' + this.playerSymbol);
+                playerPresenceRef.set(true);
+                
+                // When this player disconnects, mark as offline
+                playerPresenceRef.onDisconnect().set(false);
+                
+                // Listen for opponent disconnect
+                const opponentPresenceRef = this.gameRef.child('presence/' + opponentColor);
+                
+                opponentPresenceRef.on('value', (snapshot) => {
+                    const isOnline = snapshot.val();
+                    if (isOnline === false) {
+                        console.log('Opponent disconnected');
+                        alert('Opponent left the game');
+                        this.gameRef.off();
+                        opponentPresenceRef.off();
+                        playerPresenceRef.off();
+                        this.showHomeScreen();
+                    }
+                });
                 
                 // Listen to game updates
                 this.gameRef.on('value', (snapshot) => {
@@ -478,6 +501,8 @@
                         console.log('Game deleted - opponent left');
                         alert('Opponent left the game');
                         this.gameRef.off();
+                        opponentPresenceRef.off();
+                        playerPresenceRef.off();
                         this.showHomeScreen();
                         return;
                     }
@@ -487,6 +512,8 @@
                         console.log('Game abandoned - opponent left');
                         alert('Opponent left the game');
                         this.gameRef.off();
+                        opponentPresenceRef.off();
+                        playerPresenceRef.off();
                         this.showHomeScreen();
                         return;
                     }
@@ -712,21 +739,30 @@
             },
 
             // Leave game
-            leaveGame() {
+            async leaveGame() {
                 if (this.gameRef) {
-                    // Mark game as abandoned so other player knows
-                    this.gameRef.update({ status: 'abandoned' }).then(() => {
+                    try {
+                        // Mark player as offline
+                        await this.gameRef.child('presence/' + this.playerSymbol).set(false);
+                        console.log('Marked as offline');
+                        
+                        // Mark game as abandoned
+                        await this.gameRef.update({ status: 'abandoned' });
+                        console.log('Game marked as abandoned');
+                        
+                        // Turn off all listeners
                         this.gameRef.off();
-                        // Red player (creator) deletes the game after marking abandoned
+                        
+                        // Red player (creator) deletes the game after a delay
                         if (this.playerSymbol === 'red') {
                             setTimeout(() => {
                                 this.gameRef.remove();
-                            }, 1000);
+                            }, 2000);
                         }
-                    }).catch((error) => {
+                    } catch (error) {
                         console.error('Error leaving game:', error);
                         this.gameRef.off();
-                    });
+                    }
                 }
                 this.showHomeScreen();
             },
